@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 
 import { Timestamp } from 'firebase-admin/firestore';
 
@@ -13,6 +13,8 @@ export const script = async ({ db, projectId }: ScriptContext) => {
     const collectionName = "events";
     const batch = db.batch();
     const problems = [];
+
+    // validations
     for (let i = 0; i < events.length; i++) {
         const { docId, edate, ename, evenue, etype, edescription }: Event = events[i];
         if (!ename || !ename?.length) {
@@ -28,15 +30,37 @@ export const script = async ({ db, projectId }: ScriptContext) => {
             problems.push({ docId, message: `invalid edate "${edate}"` });
         }
     }
+
+    // error logging
     if (problems.length > 0) {
         console.error(problems);
         process.exit(1);
     }
+
+    // error handling - docId generation
+    let generated = 0;
+    for (const event of events) {
+        if (!event?.docId || !event?.docId?.length) {
+            event.docId = db.collection(collectionName).doc().id;
+            console.log(`Generated docId for "${event.ename}" : "${event.docId}`);
+            generated++;
+        }
+    }
+
+    // docId file updation
+    if(generated > 0) {
+        await writeFile(filePath, JSON.stringify(events, null, 2));
+        console.log(`Updated ${generated} new docIds back to ${filePath}`);
+    }
+
+    // firestore batching
     for (const { docId, edate, ...rest } of events) {
         const eventsRef = db.collection(collectionName).doc(docId);
         const edateTimestamp = Timestamp.fromDate(new Date(edate));
         batch.set(eventsRef, { docId, edate: edateTimestamp, ...rest });
     }
+
+    // batch execution
     try {
         await batch.commit();
         console.log(`Seeded ${events.length} events into ${collectionName}`);
