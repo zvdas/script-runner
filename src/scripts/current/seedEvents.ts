@@ -11,7 +11,6 @@ const filePath = path.resolve('data/current/events.json');
 export const script = async ({ db, projectId }: ScriptContext) => {
     const events = JSON.parse(await readFile(filePath, 'utf-8'));
     const collectionName = "events";
-    const batch = db.batch();
     const problems = [];
 
     // validations
@@ -48,24 +47,31 @@ export const script = async ({ db, projectId }: ScriptContext) => {
     }
 
     // docId file updation
-    if(generated > 0) {
+    if (generated > 0) {
         await writeFile(filePath, JSON.stringify(events, null, 2));
         console.log(`Updated ${generated} new docIds back to ${filePath}`);
     }
-
-    // firestore batching
-    for (const { docId, edate, ...rest } of events) {
-        const eventsRef = db.collection(collectionName).doc(docId);
-        const edateTimestamp = Timestamp.fromDate(new Date(edate));
-        batch.set(eventsRef, { docId, edate: edateTimestamp, ...rest });
-    }
-
-    // batch execution
-    try {
-        await batch.commit();
-        console.log(`Seeded ${events.length} events into ${collectionName}`);
-    } catch (error) {
-        console.error(`Error seeding ${events.length} events into ${collectionName} : ${(error as Error).message}`);
-        process.exit(1);
+    
+    // chunking
+    const chunkSize = 500;
+    for (let start = 0; start < events.length; start += chunkSize) {
+        const chunk = events.slice(start, start + chunkSize);
+        const batch = db.batch();
+        
+        // firestore batching
+        for (const { docId, edate, ...rest } of chunk) {
+            const eventsRef = db.collection(collectionName).doc(docId);
+            const edateTimestamp = Timestamp.fromDate(new Date(edate));
+            batch.set(eventsRef, { docId, edate: edateTimestamp, ...rest });
+        }
+        
+        // batch execution
+        try {
+            await batch.commit();
+            console.log(`Seeded ${chunk.length} events into ${collectionName}`);
+        } catch (error) {
+            console.error(`Error seeding ${chunk.length} events into ${collectionName} : ${(error as Error).message}`);
+            process.exit(1);
+        }
     }
 };
