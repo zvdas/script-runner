@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 
 import type { ScriptContext } from '../../interfaces/ScriptContext.js';
 import type { EventDoc, EventInput } from '../../interfaces/Event.js';
@@ -87,8 +87,16 @@ export const script = async ({ db, projectId }: ScriptContext) => {
 
     // docId file updation
     if (generated > 0) {
-        await writeFile(filePath, JSON.stringify(events, null, 4));
-        console.log(`Updated ${generated} new docIds back to ${filePath}`);
+        const tempPath = filePath + ".tmp";
+        try {
+            await writeFile(tempPath, JSON.stringify(events, null, 4));
+            await rename(tempPath, filePath);
+            console.log(`Updated ${generated} new docIds back to ${filePath}`);
+        } catch (error) {
+            await rm(tempPath, { force: true });
+            console.error(error instanceof Error ? error.message : String(error));
+            process.exit(1);
+        }
     }
 
     // chunking
