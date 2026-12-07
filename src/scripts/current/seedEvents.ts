@@ -1,8 +1,6 @@
 import path from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 
-import { Timestamp } from 'firebase-admin/firestore';
-
 import type { ScriptContext } from '../../interfaces/ScriptContext.js';
 import type { EventDoc, EventInput } from '../../interfaces/Event.js';
 
@@ -15,7 +13,7 @@ interface Problem {
 }
 
 export const script = async ({ db, projectId }: ScriptContext) => {
-    const events = JSON.parse(await readFile(filePath, 'utf-8'));
+    const events: Array<EventInput> = JSON.parse(await readFile(filePath, 'utf-8'));
     const collectionName = "events";
     const problems: Array<Problem> = [];
     const docs: Array<EventDoc> = [];
@@ -39,9 +37,11 @@ export const script = async ({ db, projectId }: ScriptContext) => {
     }
 
     // validations
+    let generated = 0;
     const docIdCache = new Map<string, number>();
-    for (let i = 0; i < events.length; i++) {
-        const { docId, edate, ename, evenue, etype }: EventInput = events[i];
+    for (const [i, event] of events.entries()) {
+        const before = problems.length;
+        const { docId, edate, ename, evenue, etype, edescription } = event;
         checkDocId(docId, docIdCache, i, problems);
         if (!ename || !ename?.length) {
             problems.push({ docId, row: i + 1, message: `invalid name "${ename}"` });
@@ -49,11 +49,30 @@ export const script = async ({ db, projectId }: ScriptContext) => {
         if (!evenue || !evenue?.length) {
             problems.push({ docId, row: i + 1, message: `invalid venue "${evenue}"` });
         }
-        if (!etype || !etype?.length || !['physical', 'virtual'].includes(etype)) {
+        if (!edescription || !edescription?.length) {
+            problems.push({ docId, row: i + 1, message: `invalid description "${edescription}"` });
+        }
+        if (!etype || !etype?.length || !(etype === 'physical' || etype === 'virtual')) {
             problems.push({ docId, row: i + 1, message: `invalid etype "${etype}"` });
         }
         if (!edate || isNaN(new Date(edate).getTime())) {
             problems.push({ docId, row: i + 1, message: `invalid edate "${edate}"` });
+        }
+        if (problems.length === before && ename && evenue && edate && (etype === 'physical' || etype === 'virtual') && edescription) {
+            const id = docId || db.collection(collectionName).doc().id;
+            if (!docId) {
+                event.docId = id;
+                console.log(`Generated docId for "${event.ename}" : "${event.docId}`);
+                generated++;
+            }
+            docs.push({
+                docId: id,
+                ename,
+                edate: new Date(edate),
+                edescription,
+                etype,
+                evenue
+            })
         }
     }
 
@@ -63,33 +82,22 @@ export const script = async ({ db, projectId }: ScriptContext) => {
         process.exit(1);
     }
 
-    // error handling - docId generation
-    let generated = 0;
-    for (const event of events) {
-        if (!event?.docId || !event?.docId?.length) {
-            event.docId = db.collection(collectionName).doc().id;
-            console.log(`Generated docId for "${event.ename}" : "${event.docId}`);
-            generated++;
-        }
-    }
-
     // docId file updation
     if (generated > 0) {
-        await writeFile(filePath, JSON.stringify(events, null, 2));
+        await writeFile(filePath, JSON.stringify(events, null, 4));
         console.log(`Updated ${generated} new docIds back to ${filePath}`);
     }
 
     // chunking
     const chunkSize = 500;
-    for (let start = 0; start < events.length; start += chunkSize) {
-        const chunk = events.slice(start, start + chunkSize);
+    for (let start = 0; start < docs.length; start += chunkSize) {
+        const chunk = docs.slice(start, start + chunkSize);
         const batch = db.batch();
 
         // firestore batching
-        for (const { docId, edate, ...rest } of chunk) {
-            const eventsRef = db.collection(collectionName).doc(docId);
-            const edateTimestamp = Timestamp.fromDate(new Date(edate));
-            batch.set(eventsRef, { docId, edate: edateTimestamp, ...rest });
+        for (const part of chunk) {
+            const eventsRef = db.collection(collectionName).doc(part.docId);
+            batch.set(eventsRef, part);
         }
 
         // batch execution
@@ -97,7 +105,7 @@ export const script = async ({ db, projectId }: ScriptContext) => {
             await batch.commit();
             console.log(`Seeded ${chunk.length} events into ${collectionName}`);
         } catch (error) {
-            console.error(`Error seeding ${chunk.length} events into ${collectionName} : ${(error as Error).message}`);
+            console.error(`Error seeding ${chunk.length} events into ${collectionName} : ${error instanceof Error ? error.message : String(error)}`);
             process.exit(1);
         }
     }
