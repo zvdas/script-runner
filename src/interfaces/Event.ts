@@ -1,10 +1,10 @@
 export interface EventInput {
-    docId?: string;
-    ename?: string;
-    edate?: string;
-    evenue?: string;
-    etype?: string;
-    edescription?: string;
+    docId?: unknown;
+    ename?: unknown;
+    edate?: unknown;
+    evenue?: unknown;
+    etype?: unknown;
+    edescription?: unknown;
 }
 
 export interface EventDoc {

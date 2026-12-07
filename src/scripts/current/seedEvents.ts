@@ -25,8 +25,12 @@ export const script = async ({ db, projectId }: ScriptContext) => {
     const docs: Array<EventDoc> = [];
 
     // helper functions
-    function checkDocId(docId: string | undefined, cache: Map<string, number>, i: number, problems: Array<Problem>) {
-        if (!docId) return;
+    function checkDocId(docId: unknown, cache: Map<string, number>, i: number, problems: Array<Problem>) {
+        if (docId === undefined) return;
+        if (typeof docId !== "string") {
+            problems.push({ docId: undefined, row: i + 1, message: `invalid id ${JSON.stringify(docId)}` })
+            return;
+        }
         if (/[^a-zA-z0-9]/d.test(docId)) {
             problems.push({ docId, row: i + 1, message: `Special characters not allowed in id "${docId}"` });
         }
@@ -51,27 +55,28 @@ export const script = async ({ db, projectId }: ScriptContext) => {
         }
         const before = problems.length;
         const { docId, edate, ename, evenue, etype, edescription } = event;
+        const safeId = typeof docId === "string" ? docId : undefined;
         checkDocId(docId, docIdCache, i, problems);
-        if (!ename || !ename?.length) {
-            problems.push({ docId, row: i + 1, message: `invalid name "${ename}"` });
+        if (typeof ename !== "string" || !ename.length) {
+            problems.push({ docId: safeId, row: i + 1, message: `invalid name ${JSON.stringify(ename)}` });
         }
-        if (!evenue || !evenue?.length) {
-            problems.push({ docId, row: i + 1, message: `invalid venue "${evenue}"` });
+        if (typeof evenue !== "string" || !evenue.length) {
+            problems.push({ docId: safeId, row: i + 1, message: `invalid venue ${JSON.stringify(evenue)}` });
         }
-        if (!edescription || !edescription?.length) {
-            problems.push({ docId, row: i + 1, message: `invalid description "${edescription}"` });
+        if (typeof edescription !== "string" || !edescription.length) {
+            problems.push({ docId: safeId, row: i + 1, message: `invalid description ${JSON.stringify(edescription)}` });
         }
-        if (!etype || !etype?.length || !(etype === 'physical' || etype === 'virtual')) {
-            problems.push({ docId, row: i + 1, message: `invalid etype "${etype}"` });
+        if (etype !== 'physical' && etype !== 'virtual') {
+            problems.push({ docId: safeId, row: i + 1, message: `invalid etype ${JSON.stringify(etype)}` });
         }
-        if (!edate || isNaN(new Date(edate).getTime())) {
-            problems.push({ docId, row: i + 1, message: `invalid edate "${edate}"` });
+        if (typeof edate !== "string" || isNaN(new Date(edate).getTime())) {
+            problems.push({ docId: safeId, row: i + 1, message: `invalid edate ${JSON.stringify(edate)}` });
         }
-        if (problems.length === before && ename && evenue && edate && (etype === 'physical' || etype === 'virtual') && edescription) {
+        if (problems.length === before && (docId === undefined || typeof docId === "string") && typeof ename === "string" && typeof evenue === "string" && typeof edate === "string" && (etype === 'physical' || etype === 'virtual') && typeof edescription === "string") {
             const id = docId || db.collection(collectionName).doc().id;
             if (!docId) {
                 event.docId = id;
-                console.log(`Generated docId for "${event.ename}" : "${event.docId}`);
+                console.log(`Generated docId for "${event.ename}" : "${event.docId}"`);
                 generated++;
             }
             docs.push({
