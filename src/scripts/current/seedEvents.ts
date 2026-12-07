@@ -100,7 +100,7 @@ export const script = async ({ db, projectId }: ScriptContext) => {
     }
 
     // chunking
-    const chunkSize = 5;
+    const chunkSize = 500;
     for (let start = 0; start < docs.length; start += chunkSize) {
         const chunk = docs.slice(start, start + chunkSize);
         const batch = db.batch();
