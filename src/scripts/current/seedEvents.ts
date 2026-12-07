@@ -100,7 +100,7 @@ export const script = async ({ db, projectId }: ScriptContext) => {
     }
 
     // chunking
-    const chunkSize = 500;
+    const chunkSize = 5;
     for (let start = 0; start < docs.length; start += chunkSize) {
         const chunk = docs.slice(start, start + chunkSize);
         const batch = db.batch();
@@ -114,9 +114,9 @@ export const script = async ({ db, projectId }: ScriptContext) => {
         // batch execution
         try {
             await batch.commit();
-            console.log(`Seeded ${chunk.length} events into ${collectionName}`);
+            console.log(`Committed records ${start + 1} - ${start + chunk.length} of ${docs.length}`);
         } catch (error) {
-            console.error(`Error seeding ${chunk.length} events into ${collectionName} : ${error instanceof Error ? error.message : String(error)}`);
+            console.error(`FAILED records ${start + 1} - ${start + chunk.length} of ${docs.length} : ${error instanceof Error ? error.message : String(error)}`);
             process.exit(1);
         }
     }
