@@ -14,6 +14,12 @@ interface Problem {
 
 export const script = async ({ db, projectId }: ScriptContext) => {
     const events: Array<EventInput> = JSON.parse(await readFile(filePath, 'utf-8'));
+
+    if (!Array.isArray(events)) {
+        console.error(`${filePath} must contain a JSON array of event objects`);
+        process.exit(1);
+    }
+
     const collectionName = "events";
     const problems: Array<Problem> = [];
     const docs: Array<EventDoc> = [];
