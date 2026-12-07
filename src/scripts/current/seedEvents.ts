@@ -31,15 +31,18 @@ export const script = async ({ db, projectId }: ScriptContext) => {
         }
     }
 
-    if (!Array.isArray(events)) {
-        console.error("Events is not an array.");
-        process.exit(1);
+    function isObject(element: unknown) {
+        return (typeof element === 'object' && element !== null && !Array.isArray(element));
     }
 
     // validations
     let generated = 0;
     const docIdCache = new Map<string, number>();
     for (const [i, event] of events.entries()) {
+        if (!isObject(event)) {
+            problems.push({ docId: undefined, row: i + 1, message: `row is not an object` });
+            continue;
+        }
         const before = problems.length;
         const { docId, edate, ename, evenue, etype, edescription } = event;
         checkDocId(docId, docIdCache, i, problems);
