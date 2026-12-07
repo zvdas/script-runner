@@ -31,8 +31,17 @@ export const script = async ({ db, projectId }: ScriptContext) => {
             problems.push({ docId: undefined, row: i + 1, message: `invalid id ${JSON.stringify(docId)}` })
             return;
         }
-        if (/[^a-zA-z0-9]/d.test(docId)) {
-            problems.push({ docId, row: i + 1, message: `Special characters not allowed in id "${docId}"` });
+        if (docId.includes("/")) {
+            problems.push({ docId, row: i + 1, message: `docId ${JSON.stringify(docId)} must not contain "/"` });
+        }
+        if (docId === "." || docId === "..") {
+            problems.push({ docId, row: i + 1, message: `docId ${JSON.stringify(docId)} must not be "." or ".."` });
+        }
+        if (/^__.*__$/.test(docId)) {
+            problems.push({ docId, row: i + 1, message: `docId ${JSON.stringify(docId)} must not match __...__ (reserved by firestore)` });
+        }
+        if (Buffer.byteLength(docId, "utf-8") > 1500) {
+            problems.push({ docId, row: i + 1, message: `docId is longer than 1500 bytes` });
         }
         if (cache.has(docId)) {
             problems.push({ docId, row: i + 1, message: `Duplicate docId, "${docId}" already exists at row ${cache.get(docId)}` });
