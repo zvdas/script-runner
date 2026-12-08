@@ -26,7 +26,7 @@ export const script = async ({ db, projectId }: ScriptContext) => {
 
     // helper functions
     function checkDocId(docId: unknown, cache: Map<string, number>, i: number, problems: Array<Problem>) {
-        if (docId === undefined) return;
+        if (docId === undefined || docId === "") return;
         if (typeof docId !== "string") {
             problems.push({ docId: undefined, row: i + 1, message: `invalid id ${JSON.stringify(docId)}` })
             return;
@@ -113,8 +113,13 @@ export const script = async ({ db, projectId }: ScriptContext) => {
             await rename(tempPath, filePath);
             console.log(`Updated ${generated} new docIds back to ${filePath}`);
         } catch (error) {
-            await rm(tempPath, { force: true });
             console.error(error instanceof Error ? error.message : String(error));
+            try {
+                await rm(tempPath, { force: true });
+                console.log(`Deleted temporary file ${tempPath}`);
+            } catch (cleanupError) {
+                console.error(cleanupError instanceof Error ? cleanupError.message : String(cleanupError));
+            }
             process.exit(1);
         }
     }
