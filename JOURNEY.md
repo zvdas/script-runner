@@ -4,7 +4,7 @@ A build-in-public log of rebuilding ScriptRunner, a Node.js CLI for running oper
 
 The work is mine; the guidance is from AI. Each gotcha is written as assumed → actual → rule, so the mistakes stay visible alongside the fixes.
 
-Jira epic: KAN-38 · Sprint 0 · 16–20 Nov 2026
+Jira epic: KAN-38 · Sprint 0 · 16 Nov – 31 Dec 2026 (planned as 16–20 Nov; re-planned on 7 Dec)
 
 ---
 
@@ -243,3 +243,176 @@ Jira epic: KAN-38 · Sprint 0 · 16–20 Nov 2026
 **Next:** `emulators` / `dev:emu` npm scripts, a "Resume here" note, then KAN-40 (seed one collection) after the break.
 
 **Article:** [The safe target should be the default: lessons from a 5-day CLI rebuild](https://medium.com/@zvdas/the-safe-target-should-be-the-default-lessons-from-a-5-day-cli-rebuild-a2275c5d4bac)
+
+---
+
+## Day 4 · Wed 2 Dec · KAN-40 (first seed script)
+
+**Goal:** Seed the `events` collection from a JSON file.
+
+**Carried over from Day 3** (Fri 20 Nov)
+- Removed the `as string` cast on `projectId` (Day 3, gotcha 6), so the `if (!projectId)` guard now does the narrowing.
+- Added the `dev:emu` npm script (sets `FIRESTORE_EMULATOR_HOST` and runs the CLI).
+
+**What I built**
+- Connected the Firestore emulator and added it to the npm scripts (`emulators`: `firebase emulators:start --only firestore`), with the script file name passed as a variable (`npm run dev:emu -- -s seedEvents`) and error handling for that path.
+- `data/current/events.json`: 12 sample events (name, date, venue, type, description, `docId`).
+- `src/interfaces/Event.ts` and `src/scripts/current/seedEvents.ts`.
+- A validation loop that collects every problem and exits with code 1 before anything is written.
+- `docId` generation for rows without one (`db.collection(c).doc().id`), written back to the JSON file so the next run reuses the same IDs. That's what makes a second run overwrite instead of duplicate.
+- Writes in chunks of 500 (Firestore's batch limit).
+- PR #2 (`KAN-40-seed`), then a review by Codex.
+
+**What the review found (5 findings)**
+1. Duplicate and invalid `docId`s weren't caught.
+2. Loose types: `!` casts, and the Firestore payload was spread straight from the raw JSON.
+3. A file that isn't an array, or rows that aren't objects, weren't rejected.
+4. The write-back wasn't atomic. A crash mid-write could corrupt `events.json`.
+5. Batch logs didn't say which records were committed.
+
+---
+
+## Day 5 · Fri 4 Dec · KAN-40 (finding 1: docIds)
+
+**Goal:** Catch duplicate and invalid `docId`s, one commit per finding.
+
+**What I built**
+- A `checkDocId` helper with a `Map` of docId → first row it appeared in, so the message can say *"already exists at row 3"*.
+- Problems now carry a 1-based row number. Commit `40bea0f`.
+
+**Gotchas**
+1. **The row number isn't data.**
+   - *Assumed:* add a `row` field to every record in the JSON.
+   - *Actual:* the row is the record's position, so it's the loop index `i` (+1 for people). Storing it means it goes stale as soon as someone inserts a row.
+   - *Rule:* derive what you can; store only what you can't.
+2. **`undefined` is a valid Map key.**
+   - Rows without a `docId` all went into the Map under `undefined`, so the second one was a "duplicate" of the first.
+   - *Rule:* guard first (`if (!docId) return;`), then check.
+3. **`set` overwrote the first-seen row.**
+   - Calling `set` for every row meant the Map remembered the *last* row, not the first.
+   - *Rule:* only `set` when the key is new (the `else` branch).
+4. **`continue` skips more than you think.**
+   - *Assumed:* `if (bad) continue;` is a tidy way to skip a bad ID.
+   - *Actual:* it also skips every other field check for that row, so one run doesn't show all the problems.
+   - *Rule:* collect problems and keep going. Use an early `return` inside a helper instead.
+5. **Calling the helper twice made every row a duplicate of itself.** I kept the old call next to the new one.
+
+**Test:** three copies of one ID → two problems pointing at the first row. Two rows without a `docId` → no problems. A clean run seeded 12 events, and `events.json` stayed unchanged.
+
+---
+
+## Day 6 · Mon 7 Dec · KAN-40 (findings 2–5, then a second review)
+
+**Goal:** Fix findings 2–5, one commit each, and get the PR ready to merge.
+
+**What I built**
+- Two types: `EventInput` (the raw JSON, every field `unknown`) and `EventDoc` (what goes to Firestore: `docId` required, `edate` a `Date`, `etype` `'physical' | 'virtual'`).
+- One pass over the rows: check every field with `typeof`, and only if the row added no problems, build an `EventDoc` and push it to `docs`. The batches write `docs`, never the raw rows.
+- Checks from the outside in: the file is an array → each row is an object → each field is a string.
+- The write-back goes to `events.json.tmp`, then `rename`s it over the original. On failure, delete the temp file and exit before seeding.
+- Logs like `Committed records 501 – 1000 of 1200`, with the same range on failure.
+- `docId` validated against Firestore's own ID rules: no `/`, not `.` or `..`, not `__…__`, at most 1,500 bytes.
+- A second review (Codex, run locally), triaged into three fixes, one "won't fix" and one still open.
+
+#### Types
+1. **A function that both checks and changes data can't be typed honestly.**
+   - *Assumed:* generate the missing `docId` inside `checkDocId`.
+   - *Actual:* the parameter had to be both "maybe missing" and "definitely a string". It also wrote the new ID onto the row while still checking the old, empty variable.
+   - *Rule:* checking and generating go in separate places. Generate only when building a row that passed.
+2. **TypeScript forgets a check once the `if` ends.**
+   - *Assumed:* validate in one loop, build the documents in a second loop.
+   - *Actual:* in the second loop every field was `string | undefined` again, so it needed `!` or `as`, or the same checks twice.
+   - *Rule:* "parse, don't validate". The check itself produces the trusted type, in the same place.
+3. **Truthy isn't a type.**
+   - `!ename` let `["x"]` and `123` through. `typeof ename !== "string"` doesn't.
+   - Flipping a condition flips both halves: `=== … &&` becomes `!== … ||` (De Morgan). My first try only flipped one, so arrays and numbers passed again.
+4. **A fix that changes the value isn't a fix.**
+   - *Assumed:* wrapping `unknown` values in `JSON.stringify` was the safe way to remove the type errors.
+   - *Actual:* it added literal quote characters to every stored value. `docId` became `"\"6g3O…\""`, which is a different document, and `new Date('"2027-…"')` is Invalid Date.
+   - *Rule:* remove type errors by proving the type (narrowing), never by transforming the data. `JSON.stringify` belongs in messages.
+5. **Big numbers change on their own.** `"docId": 631976056756756858` came back as `…900`. JavaScript numbers lose precision above 2⁵³. That's the best argument for keeping IDs as strings.
+
+#### Silent data loss
+6. **A rest spread dropped a field.** The batch loop took `edate` out of `{ docId, edate, ...rest }`, then wrote `{ docId, ...rest }`. The emulator showed documents with no date.
+7. **The combined `if` dropped rows without an error, twice.**
+   - `&& edescription`: a row without a description added no problem, failed the `if`, and simply wasn't seeded.
+   - `typeof docId === "string"`: every row *without* a `docId` (the ones that need one generated) disappeared the same way.
+   - *Rule:* every condition in the combined `if` needs a matching check that reports a problem. The `if` is there for narrowing; it should never be what rejects a row.
+8. **"Missing" isn't the same as "falsy."** `!docId` treated `null` and `0` as missing and quietly gave them new IDs. `docId === undefined` means exactly "the key isn't there".
+
+#### Testing
+9. **My test passed because I picked the one bad value that doesn't crash.**
+   - Destructuring `""` works (every field is `undefined`). Destructuring `null` throws, and the object check came *after* the destructuring.
+   - Chunk logs read `1 – 12 of 12`, which looked right until `chunkSize = 5` showed `6 – 5` and `11 – 2` (the end used `chunk.length`, then `chunkSize`, instead of `start + chunk.length`).
+   - *Rule:* test with `null`, and with the smallest size that shows the boundary.
+10. **I removed a check because it looked redundant.** The `Array.isArray` guard isn't covered by the per-row object check: if the file is `{}`, the loop never starts, because `.entries()` throws first. The second review caught it.
+11. **Atomic write.** Write a temp file in the *same directory*, then `rename` (atomic on one filesystem; across filesystems it fails with `EXDEV`). Two related lessons:
+    - A `catch` that only logs is a bug in disguise. The script carried on and seeded IDs the file never got.
+    - `throw(Error)` throws the function itself, not an error object. Use `throw new Error("…")`.
+
+#### Git
+12. **Fix forward once it's pushed.** A test value (`chunkSize = 5`) went into a commit. I undid the commit locally, pulled, and the merge brought the bug straight back. The fix was a new commit.
+13. **Read pre-filled commit messages.** The editor suggested "increase chunk size … improve performance" for that revert, and I accepted it. Another merge message picked up stray terminal output.
+14. **Useful commands:** `git add -p` to split one file's changes across commits, and `git log -S "isArray"` to find the commit that added or removed a line.
+
+#### Review
+15. **Triage, not obedience.** Each finding gets weighed by severity × likelihood × cost:
+    - *Fixed:* runtime types, the `isArray` guard, Firestore ID rules (the old regex also had an `A-z` typo that let `[ \ ] ^ _` and the backtick through).
+    - *Won't fix, documented:* two runs at the same time could generate different IDs. This is a hand-run, single-person script, and file locking isn't worth it.
+    - *Check before disputing:* Claude (my mentor) doubted one finding, going from memory of an older version. I had removed that guard since. Codex was right.
+
+**Test matrix (PR #2)**
+| # | Input | Result |
+|---|---|---|
+| 1 | clean `events.json` | `Committed records 1 – 12 of 12` |
+| 2 | one row without `docId` | ID generated, the diff shows one line, 12 seeded |
+| 3 | duplicate `docId` | problem, names the first row |
+| 4 | `docId`: `123`, `null`, `0`, `"a/b"` | one problem each, nothing seeded |
+| 5 | `docId`: `"event-1"`, `"event -1"` | accepted (valid Firestore IDs) |
+| 6 | `ename: null`, `edate: ["…"]`, `edescription: ""` | one problem each, real value in the message |
+| 7 | rows `""`, `42`, `null` | "row is not an object" ×3, no crash |
+| 8 | file is `{}` | "must contain a JSON array", exit 1 |
+| 9 | `throw` between write and rename | original file unchanged, no `.tmp`, exit 1 |
+| 10 | `chunkSize = 5` | `1 – 5`, `6 – 10`, `11 – 12` |
+
+**Decisions / deferred**
+- `EventDoc.edate` is a `Date`. The Admin SDK stores it as a Timestamp.
+- `docId` stays as a field in each document, always the same value as the document ID.
+- Empty `docId` (`""`) is treated like a missing one and gets a generated ID.
+- Open (second review, P3): if cleaning up the temp file fails, that error hides the original one. Keep the original.
+- Open: reply on PR #2 about concurrent runs, and add a README line.
+- Plan re-dated: ScriptRunner runs to 31 Dec. KAN-40 took four sessions against a one-day estimate.
+
+**Next:** the P3 fix → PR reply → fresh clone (`npm ci` + emulator run) → merge PR #2 → close KAN-40 → KAN-41.
+
+---
+
+## Day 7 · Tue 8 Dec · KAN-40 (last fixes, fresh clone)
+
+**Goal:** Fix the last review finding, check a fresh clone, and merge PR #2.
+
+**What I built**
+- The write-back `catch` prints the original error first, then tries the cleanup in its own `try/catch`, then exits with code 1.
+- `checkDocId` treats `""` as missing, the same as `undefined`.
+
+**Gotchas**
+1. **A `catch` block doesn't protect itself.**
+   - *Assumed:* a `try/catch` inside a `catch` is redundant.
+   - *Actual:* the outer `catch` only covers its own `try`. If `rm` failed during cleanup, its error replaced the original one, so I'd never see why the save failed.
+   - *Rule:* report the real error first, then clean up in its own `try/catch`.
+2. **`""` isn't `undefined`.**
+   - *Assumed:* empty `docId`s were skipped and given a generated ID, and the length check would catch anything else.
+   - *Actual:* `""` is a valid string, so it passed every check (the length check only has a maximum). The first one went into the Map, and the second was rejected as its duplicate.
+   - *Rule:* decide what "missing" means once, and use `=== undefined || === ""`. `!docId` would also let `null` and `0` through.
+3. **One test row couldn't show the bug.** A single `""` always worked. It took two.
+4. **Losing an ID creates a duplicate.** I reset a row's `docId` between runs, and the emulator ended up with the same event twice. That's what the write-back prevents.
+5. **"Critical" rates the bug, not my exposure.** `npm audit` showed 17 vulnerabilities, 2 of them critical. One is in WebSocket code I don't use, the other is Windows-only.
+
+**Test:** two `""` rows → two different IDs, 12 seeded. `null` and `0` → two problems, nothing seeded. Fresh clone: `npm ci`, build, two runs, still 12 records, `events.json` unchanged.
+
+**Decisions / deferred**
+- No service account key in GitHub Secrets. CI will use the emulator, which needs no credentials.
+- Open: `npm audit fix` in its own PR (no `--force`).
+- Open (KAN-41): "Generated docId" is logged even when the run then fails and the ID is never saved.
+
+---

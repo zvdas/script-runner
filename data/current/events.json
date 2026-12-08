@@ -1,0 +1,98 @@
+[
+    {
+        "docId": "OhbVrpoiVgRV5IfLBcbf",
+        "ename": "Indie Nights: Live at the Brewhouse",
+        "edate": "2026-12-12T19:00:00+05:30",
+        "evenue": "Toit, Indiranagar",
+        "etype": "physical",
+        "edescription": "Three Bengaluru indie bands play back-to-back sets of original music. Entry includes one craft beverage; doors open at 6:30 PM."
+    },
+    {
+        "docId": "noGMbJmTPSIAoCLrZ3aW",
+        "ename": "Cubbon Park Morning Sketch Walk",
+        "edate": "2026-12-13T10:00:00+05:30",
+        "evenue": "Cubbon Park, Central Library Gate",
+        "etype": "physical",
+        "edescription": "A guided two-hour urban sketching walk through Cubbon Park. Bring a sketchbook and pens; beginners welcome."
+    },
+    {
+        "docId": "u8jzPde0IgxLd6GncfBA",
+        "ename": "Home Chef Live: South Indian Breakfast Classics",
+        "edate": "2026-12-17T19:30:00+05:30",
+        "evenue": "Online (Zoom)",
+        "etype": "virtual",
+        "edescription": "Cook along with a home chef as she makes dosa, chutney and filter coffee from scratch. The ingredient list is shared a day before."
+    },
+    {
+        "docId": "ZcUDIh7yfJs1ON43xKmT",
+        "ename": "Stand-up Saturday: New Voices",
+        "edate": "2026-12-19T20:00:00+05:30",
+        "evenue": "The Humming Tree, Indiranagar",
+        "etype": "physical",
+        "edescription": "Six up-and-coming comics test fresh material in a 90-minute showcase. Ages 18+ only."
+    },
+    {
+        "docId": "ecQoXsf2o3gyrDO1xkxw",
+        "ename": "Carnatic Evening by the Lake",
+        "edate": "2026-12-20T17:00:00+05:30",
+        "evenue": "Sankey Tank Amphitheatre, Malleswaram",
+        "etype": "physical",
+        "edescription": "An open-air Carnatic vocal concert with violin and mridangam accompaniment. Free entry; seating on a first-come basis."
+    },
+    {
+        "docId": "nQrS7RPeMOkIUpkDyr7O",
+        "ename": "Weekend Farmers' Market",
+        "edate": "2026-12-27T11:00:00+05:30",
+        "evenue": "Jayanagar 4th Block Shopping Complex",
+        "etype": "physical",
+        "edescription": "Local growers, bakers and makers sell seasonal produce, millet snacks and handmade goods. Bring your own bag."
+    },
+    {
+        "docId": "SJoRu1XXdo0cZuzren68",
+        "ename": "Intro to Pottery Workshop",
+        "edate": "2027-01-09T16:00:00+05:30",
+        "evenue": "Clay Station, Koramangala",
+        "etype": "physical",
+        "edescription": "A hands-on wheel-throwing session for first-timers. All materials included; pieces are fired and ready for pickup in two weeks."
+    },
+    {
+        "docId": "epfJBd0Kh8oOOL8dKLzd",
+        "ename": "Friday Night Trivia",
+        "edate": "2027-01-15T20:00:00+05:30",
+        "evenue": "Online (Google Meet)",
+        "etype": "virtual",
+        "edescription": "A light-hearted pub-style quiz with rounds on movies, music, cricket and Bengaluru trivia. Join solo or as a team of up to four."
+    },
+    {
+        "docId": "VLB5LzxoiGFfWd3hjOkY",
+        "ename": "Nandi Hills Sunrise Cycle Ride",
+        "edate": "2027-01-16T06:00:00+05:30",
+        "evenue": "Meet at Hebbal Flyover",
+        "etype": "physical",
+        "edescription": "A 60 km group ride to Nandi Hills for sunrise. Helmets mandatory; support vehicle and breakfast included."
+    },
+    {
+        "docId": "RBMeyyMDHqJ38aRUhR4I",
+        "ename": "Classic Films Under the Stars",
+        "edate": "2027-01-23T19:00:00+05:30",
+        "evenue": "Bangalore Palace Grounds",
+        "etype": "physical",
+        "edescription": "An outdoor screening of a restored Kannada classic with English subtitles. Bring a mat; food stalls on site."
+    },
+    {
+        "docId": "ocJ2isAjIhKtJ0RlgLKO",
+        "ename": "Acoustic Living Room Session",
+        "edate": "2027-02-05T21:00:00+05:30",
+        "evenue": "Online (YouTube Live)",
+        "etype": "virtual",
+        "edescription": "A local singer-songwriter plays an intimate acoustic set from home and takes song requests from the live chat."
+    },
+    {
+        "docId": "6g3Ot1OGMmjxWkI9X7H6",
+        "ename": "Jazz and Coffee Evening",
+        "edate": "2027-02-13T18:00:00+05:30",
+        "evenue": "Matteo Coffea, Church Street",
+        "etype": "physical",
+        "edescription": "A relaxed evening of live jazz standards from a local quartet. Coffee and desserts available at the counter."
+    }
+]
