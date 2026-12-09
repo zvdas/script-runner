@@ -113,11 +113,13 @@ export const script = async ({ db, projectId }: ScriptContext) => {
             await rename(tempPath, filePath);
             console.log(`Updated ${generated} new docIds back to ${filePath}`);
         } catch (error) {
+            console.error(`FAILED: could not save new docIds to ${filePath}. Nothing was seeded and ${filePath} is unchanged. Fix the error below, then run the script again.`);
             console.error(error instanceof Error ? error.message : String(error));
             try {
                 await rm(tempPath, { force: true });
                 console.log(`Deleted temporary file ${tempPath}`);
             } catch (cleanupError) {
+                console.error(`FAILED: could not remove the temporary file ${tempPath}. Delete it manually.`);
                 console.error(cleanupError instanceof Error ? cleanupError.message : String(cleanupError));
             }
             process.exit(1);
