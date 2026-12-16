@@ -37,7 +37,7 @@ interface GeneratedId {
     docId: string;
 }
 
-export const script = async ({ db, dryRun }: ScriptContext) => {
+export const script = async ({ db, projectId, dryRun, reset, emulatorHost }: ScriptContext) => {
     // file handling
     const fileProblems: Array<FileProblem> = [];
     const fileNames = (await readdir(dataDirectory))
@@ -175,6 +175,7 @@ export const script = async ({ db, dryRun }: ScriptContext) => {
         process.exit(1);
     }
 
+    // dry run
     if (dryRun) {
         console.log("DRY RUN - Nothing written");
         for (const { collectionName, docs, generatedIds } of validated) {
@@ -206,6 +207,26 @@ export const script = async ({ db, dryRun }: ScriptContext) => {
             generatedIds.forEach(({ ename, docId }) => {
                 console.log(`Generated docId for "${ename}" : "${docId}"`);
             })
+        }
+    }
+
+    // clear emulator
+    if (reset) {
+        if (!emulatorHost) {
+            console.error("Emulator cannot be cleared on a live run");
+            process.exit(1);
+        }
+        try {
+            const response = await fetch(`http://${emulatorHost}/emulator/v1/projects/${projectId}/databases/(default)/documents`, { method: 'DELETE' });
+            if (response.ok) {
+                console.log('Emulator successfully cleared')
+            } else {
+                console.error(`FAIL: Emulator clear response failed with status ${response.status}`);
+                process.exit(1);
+            }
+        } catch (error) {
+            console.error(`FAIL: Emulator clear response failed: ${error instanceof Error ? error.message : String(error)}`);
+            process.exit(1);
         }
     }
 
