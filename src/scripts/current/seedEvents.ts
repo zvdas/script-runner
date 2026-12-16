@@ -56,23 +56,32 @@ export const script = async ({ db, projectId, dryRun, reset, emulatorHost }: Scr
     for (const fileName of fileNames) {
         const tempFilePath = path.join(dataDirectory, fileName);
         console.log(`Validating ${fileName}`);
-        const file: unknown = JSON.parse(await readFile(tempFilePath, 'utf-8'));
+
+        let file: unknown;
+        try {
+            file = JSON.parse(await readFile(tempFilePath, 'utf-8'));
+        } catch (error) {
+            fileProblems.push({ filePath: tempFilePath, message: `Could not read or parse JSON: ${error instanceof Error ? error.message : String(error)}` });
+            continue;
+        }
 
         if (!isObject(file)) {
             fileProblems.push({ filePath: tempFilePath, message: `File is not an object` });
         } else {
+            let collectionName: string | undefined;
             if (file.collectionName === "" || typeof file.collectionName !== "string") {
                 fileProblems.push({ filePath: tempFilePath, message: `collection name ${JSON.stringify(file.collectionName)} is invalid` });
             } else if (seenCollections.has(file.collectionName)) {
                 fileProblems.push({ filePath: tempFilePath, message: `Duplicate collectionName "${file.collectionName}", already used in ${seenCollections.get(file.collectionName)}` });
             } else {
-                if (!Array.isArray(file.data)) {
-                    fileProblems.push({ filePath: tempFilePath, message: `"data" must be an array` });
-                }
-                else {
-                    fileArray.push({ filePath: tempFilePath, collectionName: file.collectionName, events: file.data });
-                    seenCollections.set(file.collectionName, fileName);
-                }
+                collectionName = file.collectionName;
+            }
+            if (!Array.isArray(file.data)) {
+                fileProblems.push({ filePath: tempFilePath, message: `"data" must be an array` });
+            }
+            if (collectionName !== undefined && Array.isArray(file.data)) {
+                fileArray.push({ filePath: tempFilePath, collectionName, events: file.data });
+                seenCollections.set(collectionName, fileName);
             }
         }
     }
@@ -178,8 +187,8 @@ export const script = async ({ db, projectId, dryRun, reset, emulatorHost }: Scr
     // dry run
     if (dryRun) {
         console.log("DRY RUN - Nothing written");
-        for (const { collectionName, docs, generatedIds } of validated) {
-            console.log(`${collectionName}: ${docs.length} valid, ${generatedIds.length} new IDs`);
+        for (const { collectionName, docs, generatedIds, filePath } of validated) {
+            console.log(`${collectionName}: ${docs.length} valid, ${generatedIds.length} new IDs would be written to ${filePath}`);
         }
         return;
     }
