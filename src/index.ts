@@ -106,6 +106,7 @@ if (!isEmulator) {
         console.log('credentials: service account file');
     } catch (error) {
         console.error(`Error: No service account files found for ${projectId}`);
+        process.exit(1);
     }
 }
 
