@@ -416,3 +416,110 @@ Jira epic: KAN-38 · Sprint 0 · 16 Nov – 31 Dec 2026 (planned as 16–20 Nov;
 - Open (KAN-41): "Generated docId" is logged even when the run then fails and the ID is never saved.
 
 ---
+
+## Day 8: KAN-41, seed a whole folder, `--dry-run` and `--reset` (9 to 16 Dec 2026)
+
+> Draft arranged from my notes with AI help (structure and wording). Decisions, code and tests are mine unless marked otherwise in "What was mine" at the end.
+
+**Shipped:** ScriptRunner now seeds every `.json` file in `data/current/`, checks every file before writing anything, and has two new flags: `--dry-run` (check and report, write nothing) and `--reset` (wipe the emulator, then seed). Due 16 Dec, finished 16 Dec.
+
+---
+
+### 1. Before KAN-41: two loose ends from KAN-40
+
+**Audit findings.** `npm audit fix` took the count from 17 (2 critical) to 14 (13 moderate, 1 high). The criticals were fixed, not accepted. I accepted the other 14 because they all come from `firebase-tools`, which is a devDependency: it runs on my machine and is never shipped with the app.
+- Proof: `npm audit --omit=dev` audits only what ships, and it printed `found 0 vulnerabilities`.
+- Why not `npm audit fix --force`: it would have bumped `tar` from ^7 to ^8, but `firebase-tools` specifically requires ^7, so the emulator would have broken. Breaking my local tooling to fix a risk that never ships wasn't worth it.
+
+**Error messages.** The write-back errors said something went wrong but not what or what to do. Every message now says three things: what failed, what state things are in, and what to do next.
+- Before: `FAILED: There was an error while generating the file <tempPath>. Please run the script again.` (which file, what state, and why would running it again help?)
+- After: `FAILED: could not save new docIds to <file>. Nothing was seeded and <file> is unchanged. Fix the error below, then run the script again.`
+
+---
+
+### 2. Design before code
+
+I wrote the design as a comment on KAN-41 before writing any code. Eight decisions:
+
+1. **File shape.** Each file is `{ collectionName, data: [...] }`. The collection name comes from a property, not the file name, because teams name files their own way.
+2. **Collect every problem, then exit once.** One bad file stops the whole run, and nothing is written. Better no data than wrong data.
+3. **Run order: validate, write back IDs, reset, seed.** The reset comes late on purpose. If it ran first and validation then failed, I'd have wiped the emulator for nothing. This way nothing is destroyed until every check has passed.
+4. **`--dry-run` writes nothing,** to Firestore or to the JSON files, so `git status` stays clean.
+5. **`--reset` on the emulator is a full wipe** through the Emulator Suite's REST `DELETE` endpoint, so a collection from a file I removed doesn't linger.
+6. **`--reset` on live is refused.** Live reset needs a preview of what would be lost (for example, documents created in the app that aren't in the JSON). That's its own feature, so I moved it to the backlog as KAN-62.
+7. **Accepted risks.** If seeding fails after a reset, the recovery is to run the same command again: the IDs are already saved, so the second run writes the same documents. Concurrent runs aren't handled, because this is a local emulator run by one person (the live case is noted on KAN-62).
+8. **Log fix.** "Generated docId" prints only after the file has actually been saved.
+
+**What I got wrong first, and changed:**
+- I wanted dry run to save generated IDs to the JSON. But a dry run that edits files isn't dry, and the IDs don't need to survive if nothing was written to Firestore.
+- I wasn't sure where reset belonged relative to validation. Walking through "reset empties the collection, then validation fails" answered it.
+- I first chose to build live reset now (with a preview and an extra flag). Given the due date and my own rule against overengineering, I moved it to KAN-62.
+
+---
+
+### 3. Build log
+
+**Step 2: wrap `events.json` and check the file's shape.**
+- My first idea was `file.data ?? []`. Traced through, an old bare-array file gives `undefined`, `?? []` makes it an empty array, and the run "succeeds" after seeding 0 documents. A silent pass is worse than a loud failure, so any "otherwise use an empty array" fallback had to go.
+- `typeof [] === "object"` and `typeof null === "object"` are both true, so a plain `typeof` check lets through the exact file it should catch. I used my `isObject` helper, which rules out both.
+- Checks run outside in: is it an object, is `collectionName` a non-empty string, is `data` an array. Each failure is pushed to a list, not thrown.
+
+**Step 3: the folder loop.**
+- Read every `.json` file in the folder, sorted, and check them all before anything is written.
+- Two files with the same `collectionName` is an error. I tested this before building the loop: with one hard-coded path, the duplicate file was simply ignored. After the loop, the same run fails as it should.
+- Bugs I hit and fixed: an exit inside the loop (stopped at the first file), a bad file still being added to the list, row checks and file writes in the same loop (a bad row in file 2 could come after file 1 was already written), and the "Generated docId" log printing before the save.
+
+**Step 4: `--dry-run`.**
+- `parseArgs` matches the option key exactly, so a key called `dryRun` only accepts `--dryRun`. Naming the key `'dry-run'` (quoted) gives the usual CLI spelling. Inside the code it's still `dryRun`.
+- The dry-run block sits after the problem check and before the write-back, loops over every collection, and returns once. My first version returned inside the loop, so only the first collection was reported.
+- Output: `DRY RUN - Nothing written`, then one line per collection, such as `Events: 12 valid, 0 new IDs`. It shows counts, not the generated IDs, because those are random and a real run would make different ones.
+
+**Step 5: `--reset`.**
+- A `fetch` with `method: 'DELETE'` to the emulator's endpoint. A failed response or a network error prints why and exits 1, so it never seeds on top of old data.
+- The live refusal lives in `index.ts` next to the Day 3 guards: `reset && !isEmulator`. It stops before anything connects or any file is read.
+- My first guard also required a `demo-` project ID. The Day 3 guards already exit for that case, so the check could never fire, and a live `--reset` would have got through. A review caught it; I tested the fix against my real project ID with the emulator off.
+
+---
+
+### 4. TypeScript I learned along the way
+
+- **Narrowing only lasts inside its block.** After `if (isObject(file)) { ... }` closes, `file` is `unknown` again. TypeScript doesn't know that "no problems found" means the file was valid. That's my rule, not something the compiler can see.
+- **Two ways to keep it.** Exit early (`process.exit` never returns, so every line after it knows `file` is an object), or assign inside the `else` of each check, where the narrowing still holds.
+- **Type predicates.** `function isObject(x: unknown): x is Record<string, unknown>` still returns `true` or `false`. The `x is ...` part only tells the compiler what a `true` means.
+- **A default or `| undefined`?** `dryRun` got `default: false`, because "not passed" really means false. `emulatorHost` is `string | undefined`, because "not set" means there is no emulator, and that's a state the code has to handle. `?? ""` would have hidden it.
+- **Template strings accept `undefined`.** `` `http://${emulatorHost}/...` `` type-checks even when the host is missing, and quietly builds `http://undefined/...`. The `if (!emulatorHost)` check before the call is what protects it.
+- **No `as` casts.** Every error was fixed by proving the type, never by telling TypeScript to trust me.
+
+---
+
+### 5. Tests I ran
+
+| Case | Expected | Result |
+|---|---|---|
+| Old bare-array file | Exit 1, "File is not an object" | Pass |
+| `collectionName` empty / 42 / null / missing | Exit 1, clear message | Pass |
+| `data` null / `{}` / "test" / missing | Exit 1, clear message | Pass |
+| `{}` | Both problems printed | Pass |
+| Two files with the same `collectionName` | Exit 1, duplicate message, nothing written | Pass |
+| Bad row in the second file | Exit 1, emulator empty | Pass |
+| `--dry-run` with one docId cleared | "1 new IDs", file unchanged, emulator empty | Pass |
+| No flag | ID written back, both collections seeded | Pass |
+| `--reset` with a stray document | Stray gone, then 12 seeded, one run | Pass |
+| `--dry-run --reset` | Nothing deleted | Pass |
+| `--reset` on the live project | Refused before connecting | Pass |
+
+---
+
+### 6. What was mine and what was AI-assisted
+
+- **Mine:** the file shape, all-or-nothing validation, the instinct that live reset needs a preview before deleting, the owner-lock idea for concurrent runs (noted on KAN-62), finding the emulator's REST endpoint and `recursiveDelete` in the docs, all the code, and every test.
+- **AI-guided (Claude as mentor, hints and review, no code written for me):** the run-order reasoning, the narrowing explanations, the `parseArgs` key naming, default versus `| undefined`, where the live guard belongs, and catching the guard that could never fire.
+- **This write-up:** structured and worded with AI help from my notes.
+
+---
+
+### Resume here
+
+- Commit step 5 and merge KAN-41.
+- Edit KAN-41's third acceptance criterion to "wipes all emulator data before seeding (emulator only; refused on live)".
+- Next: KAN-42, add safety rails and tests against the emulator (due 23 Dec).
