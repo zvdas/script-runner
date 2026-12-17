@@ -7,7 +7,7 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import type { ScriptContext } from "./interfaces/ScriptContext.js";
 
-const usage = `Usage: npm run dev -- --script <scriptName> --project <projectId>`;
+const usage = `Usage: npm run dev -- --script <scriptName> --project <projectId> [--dry-run] [--reset] (reset wipes all emulator data, not just the target collections)`;
 
 // arguments definitions for cli
 function parseCliArgs() {
@@ -26,6 +26,15 @@ function parseCliArgs() {
                 help: {
                     type: 'boolean',
                     short: 'h',
+                },
+                'dry-run': {
+                    type: 'boolean',
+                    short: 'd',
+                    default: false
+                },
+                reset: {
+                    type: 'boolean',
+                    default: false
                 }
             },
             strict: true,
@@ -38,6 +47,10 @@ function parseCliArgs() {
 }
 
 const args = parseCliArgs();
+
+const dryRun = args.values["dry-run"];
+
+const reset = args.values.reset;
 
 // usage triggered by the help argument
 if (args.values.help) {
@@ -74,6 +87,12 @@ if (!isEmulator && projectId.startsWith('demo-')) {
     process.exit(1);
 }
 
+// incorrect reset error handling for live
+if (reset && !isEmulator) {
+    console.error(`Error: Emulator cannot be cleared on a live run (got "${projectId}")`);
+    process.exit(1);
+}
+
 // status check
 console.log(isEmulator ? `EMULATOR : ${emulatorHost} | ${projectId}` : `LIVE : ${projectId}`);
 
@@ -87,6 +106,7 @@ if (!isEmulator) {
         console.log('credentials: service account file');
     } catch (error) {
         console.error(`Error: No service account files found for ${projectId}`);
+        process.exit(1);
     }
 }
 
@@ -96,4 +116,4 @@ const db = getFirestore(app);
 
 const { script }: { script: (ctx: ScriptContext) => Promise<void> | void } = await import(`./scripts/current/${scriptFileName}.js`);
 
-await script({ db, projectId });
+await script({ db, projectId, dryRun, reset, emulatorHost });
