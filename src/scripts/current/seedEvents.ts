@@ -1,6 +1,8 @@
 import path from 'node:path';
 import { readdir, readFile, writeFile, rename, rm } from 'node:fs/promises';
 
+import { Timestamp } from 'firebase-admin/firestore';
+
 import type { ScriptContext } from '../../interfaces/ScriptContext.js';
 import type { EventDoc } from '../../interfaces/Event.js';
 
@@ -162,36 +164,42 @@ export const script = async ({ db, projectId, dryRun, reset, emulatorHost }: Scr
             const before = rowProblems.length;
             const { docId, edate, ename, evenue, etype, edescription } = event;
             const safeId = typeof docId === "string" ? docId : undefined;
-            
+
             checkDocId(docId, docIdCache, i, rowProblems, filePath);
-            
+
             if (typeof ename !== "string" || !ename.length) {
                 rowProblems.push({ filePath, docId: safeId, row: i + 1, message: `invalid name ${JSON.stringify(ename)}` });
             }
-            
+
             if (typeof evenue !== "string" || !evenue.length) {
                 rowProblems.push({ filePath, docId: safeId, row: i + 1, message: `invalid venue ${JSON.stringify(evenue)}` });
             }
-            
+
             if (typeof edescription !== "string" || !edescription.length) {
                 rowProblems.push({ filePath, docId: safeId, row: i + 1, message: `invalid description ${JSON.stringify(edescription)}` });
             }
-            
+
             if (etype !== 'physical' && etype !== 'virtual') {
                 rowProblems.push({ filePath, docId: safeId, row: i + 1, message: `invalid etype ${JSON.stringify(etype)}` });
             }
-            
+
             if (typeof edate !== "string" || isNaN(new Date(edate).getTime())) {
                 rowProblems.push({ filePath, docId: safeId, row: i + 1, message: `invalid edate ${JSON.stringify(edate)}` });
+            } else {
+                try {
+                    Timestamp.fromDate(new Date(edate));
+                } catch {
+                    rowProblems.push({ filePath, docId: safeId, row: i + 1, message: `edate ${JSON.stringify(edate)} is outside Firestore's range (years 1-9999)` });
+                }
             }
-            
+
             if (rowProblems.length === before && (docId === undefined || typeof docId === "string") && typeof ename === "string" && typeof evenue === "string" && typeof edate === "string" && (etype === 'physical' || etype === 'virtual') && typeof edescription === "string") {
                 const id = docId || db.collection(collectionName).doc().id;
                 if (!docId) {
                     event.docId = id;
                     generatedIds.push({ ename, docId: id });
                 }
-            
+
                 docs.push({
                     docId: id,
                     ename,
@@ -254,7 +262,7 @@ export const script = async ({ db, projectId, dryRun, reset, emulatorHost }: Scr
             console.error("Emulator cannot be cleared on a live run");
             process.exit(1);
         }
-        
+
         try {
             const response = await fetch(`http://${emulatorHost}/emulator/v1/projects/${projectId}/databases/(default)/documents`, { method: 'DELETE' });
             if (response.ok) {
