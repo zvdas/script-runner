@@ -71,14 +71,21 @@ export const script = async ({ db, projectId, dryRun, reset, emulatorHost }: Scr
             let collectionName: string | undefined;
             if (file.collectionName === "" || typeof file.collectionName !== "string") {
                 fileProblems.push({ filePath: tempFilePath, message: `collection name ${JSON.stringify(file.collectionName)} is invalid` });
-            } else if (seenCollections.has(file.collectionName)) {
-                fileProblems.push({ filePath: tempFilePath, message: `Duplicate collectionName "${file.collectionName}", already used in ${seenCollections.get(file.collectionName)}` });
             } else {
-                collectionName = file.collectionName;
+                const collectionNameErrorMessage = checkFirestoreNamingRules(file.collectionName);
+                if (typeof collectionNameErrorMessage === "string") {
+                    fileProblems.push({ filePath: tempFilePath, message: `collection name ${JSON.stringify(file.collectionName)} ${collectionNameErrorMessage}` });
+                } else if (seenCollections.has(file.collectionName)) {
+                    fileProblems.push({ filePath: tempFilePath, message: `Duplicate collectionName "${file.collectionName}", already used in ${seenCollections.get(file.collectionName)}` });
+                } else {
+                    collectionName = file.collectionName;
+                }
             }
+
             if (!Array.isArray(file.data)) {
                 fileProblems.push({ filePath: tempFilePath, message: `"data" must be an array` });
             }
+
             if (collectionName !== undefined && Array.isArray(file.data)) {
                 fileArray.push({ filePath: tempFilePath, collectionName, events: file.data });
                 seenCollections.set(collectionName, fileName);
@@ -95,24 +102,38 @@ export const script = async ({ db, projectId, dryRun, reset, emulatorHost }: Scr
     }
 
     // helper functions
+    function checkFirestoreNamingRules(id: string): string | undefined {
+        if (id.includes("/")) {
+            return `must not contain "/"`;
+        }
+
+        if (id === "." || id === "..") {
+            return `must not be "." or ".."`;
+        }
+
+        if (/^__.*__$/.test(id)) {
+            return `must not match __...__ (reserved by firestore)`;
+        }
+
+        if (Buffer.byteLength(id, "utf-8") > 1500) {
+            return `is longer than 1500 bytes`;
+        }
+    }
+
     function checkDocId(docId: unknown, cache: Map<string, number>, i: number, rowProblems: Array<RowProblem>, filePath: string) {
         if (docId === undefined || docId === "") return;
+
         if (typeof docId !== "string") {
             rowProblems.push({ filePath, docId: undefined, row: i + 1, message: `invalid id ${JSON.stringify(docId)}` })
             return;
+        } else {
+            const docIdErrorMessage = checkFirestoreNamingRules(docId);
+            if (typeof docIdErrorMessage === "string") {
+                rowProblems.push({ filePath, docId, row: i + 1, message: `docId ${JSON.stringify(docId)} ${docIdErrorMessage}` });
+                return;
+            }
         }
-        if (docId.includes("/")) {
-            rowProblems.push({ filePath, docId, row: i + 1, message: `docId ${JSON.stringify(docId)} must not contain "/"` });
-        }
-        if (docId === "." || docId === "..") {
-            rowProblems.push({ filePath, docId, row: i + 1, message: `docId ${JSON.stringify(docId)} must not be "." or ".."` });
-        }
-        if (/^__.*__$/.test(docId)) {
-            rowProblems.push({ filePath, docId, row: i + 1, message: `docId ${JSON.stringify(docId)} must not match __...__ (reserved by firestore)` });
-        }
-        if (Buffer.byteLength(docId, "utf-8") > 1500) {
-            rowProblems.push({ filePath, docId, row: i + 1, message: `docId is longer than 1500 bytes` });
-        }
+
         if (cache.has(docId)) {
             rowProblems.push({ filePath, docId, row: i + 1, message: `Duplicate docId, "${docId}" already exists at row ${cache.get(docId)}` });
         } else {
@@ -141,28 +162,36 @@ export const script = async ({ db, projectId, dryRun, reset, emulatorHost }: Scr
             const before = rowProblems.length;
             const { docId, edate, ename, evenue, etype, edescription } = event;
             const safeId = typeof docId === "string" ? docId : undefined;
+            
             checkDocId(docId, docIdCache, i, rowProblems, filePath);
+            
             if (typeof ename !== "string" || !ename.length) {
                 rowProblems.push({ filePath, docId: safeId, row: i + 1, message: `invalid name ${JSON.stringify(ename)}` });
             }
+            
             if (typeof evenue !== "string" || !evenue.length) {
                 rowProblems.push({ filePath, docId: safeId, row: i + 1, message: `invalid venue ${JSON.stringify(evenue)}` });
             }
+            
             if (typeof edescription !== "string" || !edescription.length) {
                 rowProblems.push({ filePath, docId: safeId, row: i + 1, message: `invalid description ${JSON.stringify(edescription)}` });
             }
+            
             if (etype !== 'physical' && etype !== 'virtual') {
                 rowProblems.push({ filePath, docId: safeId, row: i + 1, message: `invalid etype ${JSON.stringify(etype)}` });
             }
+            
             if (typeof edate !== "string" || isNaN(new Date(edate).getTime())) {
                 rowProblems.push({ filePath, docId: safeId, row: i + 1, message: `invalid edate ${JSON.stringify(edate)}` });
             }
+            
             if (rowProblems.length === before && (docId === undefined || typeof docId === "string") && typeof ename === "string" && typeof evenue === "string" && typeof edate === "string" && (etype === 'physical' || etype === 'virtual') && typeof edescription === "string") {
                 const id = docId || db.collection(collectionName).doc().id;
                 if (!docId) {
                     event.docId = id;
                     generatedIds.push({ ename, docId: id });
                 }
+            
                 docs.push({
                     docId: id,
                     ename,
@@ -225,6 +254,7 @@ export const script = async ({ db, projectId, dryRun, reset, emulatorHost }: Scr
             console.error("Emulator cannot be cleared on a live run");
             process.exit(1);
         }
+        
         try {
             const response = await fetch(`http://${emulatorHost}/emulator/v1/projects/${projectId}/databases/(default)/documents`, { method: 'DELETE' });
             if (response.ok) {
