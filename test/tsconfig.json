@@ -1,0 +1,13 @@
+{
+    "extends": "../tsconfig.json",
+    "compilerOptions": {
+        "types": [
+            "node"
+        ], // node types support
+        "noEmit": true, // tests are checked, never compiled
+        "rootDir": ".." // repo root
+    },
+    "include": [
+        "."
+    ]
+}
