@@ -1,6 +1,6 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { access, readFile } from "node:fs/promises";
 
 
@@ -8,7 +8,7 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import type { ScriptContext } from "./interfaces/ScriptContext.js";
 
-const usage = `Usage: npm run dev -- --script <scriptName> --project <projectId> [--dry-run] [--reset] [--data-dir <path>] (reset wipes all emulator data, not just the target collections)`;
+const usage = `Usage: npm run dev -- --script <scriptName> --project <projectId> [--dry-run] [--reset] [--data-dir <path>] [--confirm-live] (reset wipes all emulator data, not just the target collections)`;
 
 // arguments definitions for cli
 function parseCliArgs() {
@@ -40,6 +40,10 @@ function parseCliArgs() {
                 'data-dir': {
                     type: 'string',
                     default: 'data/current'
+                },
+                'confirm-live': {
+                    type: 'boolean',
+                    default: false
                 }
             },
             strict: true,
@@ -58,6 +62,8 @@ const dryRun = args.values["dry-run"];
 const reset = args.values.reset;
 
 const dataDir = args.values["data-dir"];
+
+const confirmLive = args.values['confirm-live'];
 
 // usage triggered by the help argument
 if (args.values.help) {
@@ -101,8 +107,13 @@ if (reset && !isEmulator) {
 }
 
 // incorrect data directory error handling
-if (!statSync(dataDir).isDirectory()) {
+if (!existsSync(dataDir) || !statSync(dataDir).isDirectory()) {
     console.error(`Error: the data directory does not exist (got "${dataDir}")`);
+    process.exit(1);
+}
+
+if (!confirmLive && !isEmulator) {
+    console.error(`Error: Live run requires a "confirm-live" flag to run (check help flag -h)`);
     process.exit(1);
 }
 
