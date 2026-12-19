@@ -6,8 +6,6 @@ import { Timestamp } from 'firebase-admin/firestore';
 import type { ScriptContext } from '../../interfaces/ScriptContext.js';
 import type { EventDoc } from '../../interfaces/Event.js';
 
-const dataDirectory = path.resolve('data/current');
-
 interface FileProblem {
     filePath: string;
     message: string;
@@ -39,7 +37,9 @@ interface GeneratedId {
     docId: string;
 }
 
-export const script = async ({ db, projectId, dryRun, reset, emulatorHost }: ScriptContext) => {
+export const script = async ({ db, projectId, dryRun, reset, emulatorHost, dataDir }: ScriptContext) => {
+    const dataDirectory = path.resolve(dataDir);
+
     // file handling
     const fileProblems: Array<FileProblem> = [];
     const fileNames = (await readdir(dataDirectory))
