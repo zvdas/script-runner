@@ -1,5 +1,6 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { statSync } from "node:fs";
 import { access, readFile } from "node:fs/promises";
 
 
@@ -7,7 +8,7 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import type { ScriptContext } from "./interfaces/ScriptContext.js";
 
-const usage = `Usage: npm run dev -- --script <scriptName> --project <projectId> [--dry-run] [--reset] (reset wipes all emulator data, not just the target collections)`;
+const usage = `Usage: npm run dev -- --script <scriptName> --project <projectId> [--dry-run] [--reset] [--data-dir <path>] (reset wipes all emulator data, not just the target collections)`;
 
 // arguments definitions for cli
 function parseCliArgs() {
@@ -35,6 +36,10 @@ function parseCliArgs() {
                 reset: {
                     type: 'boolean',
                     default: false
+                },
+                'data-dir': {
+                    type: 'string',
+                    default: 'data/current'
                 }
             },
             strict: true,
@@ -51,6 +56,8 @@ const args = parseCliArgs();
 const dryRun = args.values["dry-run"];
 
 const reset = args.values.reset;
+
+const dataDir = args.values["data-dir"];
 
 // usage triggered by the help argument
 if (args.values.help) {
@@ -93,6 +100,12 @@ if (reset && !isEmulator) {
     process.exit(1);
 }
 
+// incorrect data directory error handling
+if (!statSync(dataDir).isDirectory()) {
+    console.error(`Error: the data directory does not exist (got "${dataDir}")`);
+    process.exit(1);
+}
+
 // status check
 console.log(isEmulator ? `EMULATOR : ${emulatorHost} | ${projectId}` : `LIVE : ${projectId}`);
 
@@ -116,4 +129,4 @@ const db = getFirestore(app);
 
 const { script }: { script: (ctx: ScriptContext) => Promise<void> | void } = await import(`./scripts/current/${scriptFileName}.js`);
 
-await script({ db, projectId, dryRun, reset, emulatorHost });
+await script({ db, projectId, dryRun, reset, emulatorHost, dataDir });
