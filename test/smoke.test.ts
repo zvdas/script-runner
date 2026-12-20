@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
+
+const projectTmp = resolve(import.meta.dirname, '..', 'tmp');
 
 const run = promisify(execFile);
 
@@ -13,7 +19,7 @@ test('helloWorld runs against the emulator', async () => {
 
 test('live run without --confirm-live is refused', async () => {
     const env = { ...process.env };
-    
+
     delete env.FIRESTORE_EMULATOR_HOST;
 
     await assert.rejects(
@@ -24,4 +30,52 @@ test('live run without --confirm-live is refused', async () => {
             return true;
         }
     );
+});
+
+test('date rollover is refused', async () => {
+    const fileContent = {
+        collectionName: 'Events',
+        data: [
+            {
+                "docId": "OhbVrpoiVgRV5IfLBcbf",
+                "ename": "Indie Nights: Live at the Brewhouse",
+                "edate": "2026-02-30T19:00:00+05:30",
+                "evenue": "Toit, Indiranagar",
+                "etype": "physical",
+                "edescription": "Three Bengaluru indie bands play back-to-back sets of original music. Entry includes one craft beverage; doors open at 6:30 PM."
+            },
+            {
+                "docId": "noGMbJmTPSIAoCLrZ3aW",
+                "ename": "Cubbon Park Morning Sketch Walk",
+                "edate": "2026-03-02T02:00:00+05:30",
+                "evenue": "Cubbon Park, Central Library Gate",
+                "etype": "physical",
+                "edescription": "A guided two-hour urban sketching walk through Cubbon Park. Bring a sketchbook and pens; beginners welcome."
+            },
+            {
+                "docId": "u8jzPde0IgxLd6GncfBA",
+                "ename": "Home Chef Live: South Indian Breakfast Classics",
+                "edate": "2026-12-17T19:30:00+05:30",
+                "evenue": "Online (Zoom)",
+                "etype": "virtual",
+                "edescription": "Cook along with a home chef as she makes dosa, chutney and filter coffee from scratch. The ingredient list is shared a day before."
+            },
+        ]
+    };
+    let tempDir: string | undefined;
+    try {
+        await mkdir(projectTmp, { recursive: true });
+        tempDir = await mkdtemp(join(projectTmp, 'sr-'));
+        await writeFile(join(tempDir, 'events.json'), JSON.stringify(fileContent));
+        await assert.rejects(
+            run('npx', ['tsx', 'src/index.ts', '--script', 'seedEvents', '--data-dir', tempDir]),
+            (err: any) => {
+                assert.equal(err.code, 1);
+                assert.match(err.stderr, /rolled over/);
+                return true;
+            }
+        );
+    } finally {
+        if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    }
 });
