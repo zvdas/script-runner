@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
@@ -75,6 +74,62 @@ test('date rollover is refused', async () => {
                 return true;
             }
         );
+    } finally {
+        if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    }
+});
+
+test('malformed file is refused', async () => {
+    const correctFileContent = {
+        "collectionName": "Events",
+        "data": [
+            {
+                "docId": "OhbVrpoiVgRV5IfLBcbf",
+                "ename": "Indie Nights: Live at the Brewhouse",
+                "edate": "2026-12-12T19:00:00+05:30",
+                "evenue": "Toit, Indiranagar",
+                "etype": "physical",
+                "edescription": "Three Bengaluru indie bands play back-to-back sets of original music. Entry includes one craft beverage; doors open at 6:30 PM."
+            },
+            {
+                "docId": "noGMbJmTPSIAoCLrZ3aW",
+                "ename": "Cubbon Park Morning Sketch Walk",
+                "edate": "2026-12-13T10:00:00+05:30",
+                "evenue": "Cubbon Park, Central Library Gate",
+                "etype": "physical",
+                "edescription": "A guided two-hour urban sketching walk through Cubbon Park. Bring a sketchbook and pens; beginners welcome."
+            },
+        ]
+    }
+
+    const brokenFileContent = `{
+        "collectionName": "Venue",
+        "data": [
+            {
+                "docId": "OhbVrpoiVgRV5IfLBcbf",
+                "ename": "Indie Nights: Live at the Brewhouse",
+                "edate": "2026-12-12T19:00:00+05:30",
+                "evenue": "Toit, Indiranagar",
+                "etype": "physical",
+                "edescription": "Three Bengaluru indie bands play back-to-back sets of original music. Entry includes one craft beverage; doors open at 6:30 PM."
+    }`
+
+    let tempDir: string | undefined;
+    try {
+        await mkdir(projectTmp, { recursive: true });
+        tempDir = await mkdtemp(join(projectTmp, 'sr-'));
+        await writeFile(join(tempDir, 'events.json'), JSON.stringify(correctFileContent));
+        await writeFile(join(tempDir, 'venue.json'), brokenFileContent);
+        await assert.rejects(
+            run('npx', ['tsx', 'src/index.ts', '--script', 'seedEvents', '--data-dir', tempDir]),
+            (err: any) => {
+                assert.equal(err.code, 1);
+                assert.match(err.stderr, /parse JSON/);
+                return true;
+            }
+        );
+        const events = await readFile(join(tempDir, 'events.json'), 'utf-8');
+        assert.equal(events, JSON.stringify(correctFileContent));
     } finally {
         if (tempDir) await rm(tempDir, { recursive: true, force: true });
     }
