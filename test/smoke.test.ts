@@ -1,3 +1,5 @@
+import { initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
@@ -7,6 +9,8 @@ import test from "node:test";
 import { promisify } from "node:util";
 
 const projectTmp = resolve(import.meta.dirname, '..', 'tmp');
+
+const db = getFirestore(initializeApp({ projectId: 'demo-scriptrunner' }));
 
 const run = promisify(execFile);
 
@@ -84,7 +88,7 @@ test('malformed file is refused', async () => {
         "collectionName": "Events",
         "data": [
             {
-                "docId": "OhbVrpoiVgRV5IfLBcbf",
+                "docId": "",
                 "ename": "Indie Nights: Live at the Brewhouse",
                 "edate": "2026-12-12T19:00:00+05:30",
                 "evenue": "Toit, Indiranagar",
@@ -130,6 +134,45 @@ test('malformed file is refused', async () => {
         );
         const events = await readFile(join(tempDir, 'events.json'), 'utf-8');
         assert.equal(events, JSON.stringify(correctFileContent));
+    } finally {
+        if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    }
+});
+
+test('seeding twice keeps the same count', async () => {
+    const fileContent = {
+        "collectionName": "Events",
+        "data": [
+            {
+                "docId": "",
+                "ename": "Indie Nights: Live at the Brewhouse",
+                "edate": "2026-12-12T19:00:00+05:30",
+                "evenue": "Toit, Indiranagar",
+                "etype": "physical",
+                "edescription": "Three Bengaluru indie bands play back-to-back sets of original music. Entry includes one craft beverage; doors open at 6:30 PM."
+            },
+            {
+                "docId": "noGMbJmTPSIAoCLrZ3aW",
+                "ename": "Cubbon Park Morning Sketch Walk",
+                "edate": "2026-12-13T10:00:00+05:30",
+                "evenue": "Cubbon Park, Central Library Gate",
+                "etype": "physical",
+                "edescription": "A guided two-hour urban sketching walk through Cubbon Park. Bring a sketchbook and pens; beginners welcome."
+            },
+        ]
+    }
+
+    let tempDir: string | undefined;
+    try {
+        await mkdir(projectTmp, { recursive: true });
+        tempDir = await mkdtemp(join(projectTmp, 'sr-'));
+        await writeFile(join(tempDir, 'events.json'), JSON.stringify(fileContent));
+        await run('npx', ['tsx', 'src/index.ts', '--script', 'seedEvents', '--data-dir', tempDir]);
+        const first = (await db.collection(fileContent.collectionName).count().get()).data().count;
+        assert.equal(first, fileContent.data.length);
+        await run('npx', ['tsx', 'src/index.ts', '--script', 'seedEvents', '--data-dir', tempDir]);
+        const second = (await db.collection(fileContent.collectionName).count().get()).data().count;
+        assert.equal(first, second);
     } finally {
         if (tempDir) await rm(tempDir, { recursive: true, force: true });
     }
