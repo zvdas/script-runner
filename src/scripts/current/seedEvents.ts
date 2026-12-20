@@ -188,6 +188,13 @@ export const script = async ({ db, projectId, dryRun, reset, emulatorHost, dataD
             } else {
                 try {
                     Timestamp.fromDate(new Date(edate));
+                    const originalDateSplit = edate.split('T')[0];
+                    const originalDate = originalDateSplit + 'T00:00:00.000Z';
+                    const convertedDate = new Date(originalDate).toISOString();
+                    const convertedDateSplit = convertedDate.split('T')[0];
+                    if (originalDateSplit !== convertedDateSplit) {
+                        rowProblems.push({ filePath, docId: safeId, row: i + 1, message: `edate ${JSON.stringify(edate)} has rolled over to ${JSON.stringify(convertedDate)}` });
+                    };
                 } catch {
                     rowProblems.push({ filePath, docId: safeId, row: i + 1, message: `edate ${JSON.stringify(edate)} is outside Firestore's range (years 1-9999)` });
                 }
