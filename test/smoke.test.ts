@@ -134,6 +134,9 @@ test('malformed file is refused', async () => {
         );
         const events = await readFile(join(tempDir, 'events.json'), 'utf-8');
         assert.equal(events, JSON.stringify(correctFileContent));
+        const actualDocLength = (await db.collection(correctFileContent.collectionName).count().get()).data().count;
+        const expectedDocLength = 0; // malformed file writes no documents
+        assert.equal(actualDocLength, expectedDocLength);
     } finally {
         if (tempDir) await rm(tempDir, { recursive: true, force: true });
     }
