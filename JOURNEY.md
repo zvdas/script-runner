@@ -240,7 +240,7 @@ Jira epic: KAN-38 · Sprint 0 · 16 Nov – 31 Dec 2026 (planned as 16–20 Nov;
 - Open (KAN-42): a corrupted key file is silently treated as missing. Credentials should be checked before the script runs.
 - Open: confirm the deprecation warning with ADC (gotcha 8).
 
-**Next:** `emulators` / `dev:emu` npm scripts, a "Resume here" note, then KAN-40 (seed one collection) after the break.
+**Next:** `emulators` / `dev:emu` npm scripts then KAN-40 (seed one collection).
 
 **Article:** [The safe target should be the default: lessons from a 5-day CLI rebuild](https://medium.com/@zvdas/the-safe-target-should-be-the-default-lessons-from-a-5-day-cli-rebuild-a2275c5d4bac)
 
