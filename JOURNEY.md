@@ -644,5 +644,4 @@ By hand, I also checked that a missing `--data-dir` folder and a file passed as 
 ### Resume here
 
 - Merge PR #5 and move KAN-42 to Done.
-- Open (spotted by Claude while drafting this): the live-refusal test uses my real project ID. If the guard ever broke, that test would go on to seed the live project. A made-up ID that doesn't start with `demo-` would test the same guard safely.
 - Next: KAN-43, README and v0.1.0 (due 31 Dec).
