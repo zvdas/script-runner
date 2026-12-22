@@ -240,7 +240,7 @@ Jira epic: KAN-38 · Sprint 0 · 16 Nov – 31 Dec 2026 (planned as 16–20 Nov;
 - Open (KAN-42): a corrupted key file is silently treated as missing. Credentials should be checked before the script runs.
 - Open: confirm the deprecation warning with ADC (gotcha 8).
 
-**Next:** `emulators` / `dev:emu` npm scripts, a "Resume here" note, then KAN-40 (seed one collection) after the break.
+**Next:** `emulators` / `dev:emu` npm scripts then KAN-40 (seed one collection).
 
 **Article:** [The safe target should be the default: lessons from a 5-day CLI rebuild](https://medium.com/@zvdas/the-safe-target-should-be-the-default-lessons-from-a-5-day-cli-rebuild-a2275c5d4bac)
 
@@ -518,8 +518,130 @@ I wrote the design as a comment on KAN-41 before writing any code. Eight decisio
 
 ---
 
+## Day 9: KAN-42, safety rails for live runs and my first automated tests (18 to 22 Dec 2026)
+
+> Draft arranged with AI help from my mentoring chat log and the `KAN-42` branch. Unlike Day 8, not all the code is mine: I had never written a test before this ticket, and several test skeletons and fixes came from Claude. "What was mine" at the end says which.
+
+**Shipped:** A live run now needs `--project` and an explicit `--confirm-live`. Dates that don't exist, like 30 February, are refused. `--data-dir` picks the seed folder. `npm test` starts the emulator, runs five tests and shuts it down again. Due 23 Dec, [PR #5](https://github.com/zvdas/script-runner/pull/5) opened 22 Dec.
+
+---
+
+### 1. What the ticket asked for
+
+1. Refuse to write to a real Firebase project unless both a project flag and a confirmation flag are given.
+2. Validate every JSON file before writing anything. A bad file stops the run with a clear message and a non-zero exit code.
+3. Prove it with tests against the emulator: seeding twice gives the same count, a live target without the flag is refused, and a malformed file writes nothing.
+
+KAN-41 had already done most of number 2. What was left was one hole (30 February passed validation) and the proof.
+
+---
+
+### 2. Learning what a test is
+
+"Smoke test", "exit code" and "child process" were all new to me, so I asked for the plain version:
+
+- **A test** runs my code and checks the result, which is what I'd been doing by hand with the console and the emulator UI.
+- **A smoke test** only checks that the thing starts at all.
+- **An exit code** is the number a program hands back when it ends. `0` is success, anything else is failure.
+- **A child process** is a program started by another program. The test is the parent and the CLI is the child.
+
+**Why the tests run the CLI as a child process.** I counted 8 `process.exit` calls in `seedEvents.ts` and 7 in `index.ts`. `process.exit` stops the whole Node program, so a test that imported the script and called it directly would be killed along with it. As a child process, only the CLI ends, and the test reads the exit code.
+
+**Break it on purpose.** A test that has never failed hasn't proved anything. My first one was `1 + 1 === 2`, and I changed the `2` to a `3` to watch it go red. I did the same kind of check on every test after that.
+
+**What was hard.** Writing a test felt like writing code in reverse: say what you expect first, then work backwards to the code that gets you there. It started to click when the first run showed me a result. By the end of the second test, the pattern was slightly clearer.
+
+---
+
+### 3. Build log
+
+**Step 1: the harness (18 Dec).**
+- It uses Node's built-in `node:test` and `node:assert/strict`, so there was no test library to install.
+- My first attempt at the smoke test was two examples from the docs pasted together. My second passed `console.log(...)` to `execFile`, which expects a program name and a list of arguments. I got there with a fill-in-the-blanks version.
+- `npm test` wraps the tests in `firebase emulators:exec`, which also sets `FIRESTORE_EMULATOR_HOST`. I deleted my hard-coded `127.0.0.1:8080` and the test still passed, because the child inherits the parent's environment.
+- The new `test/` folder broke `npm run build`. I suggested moving it into `src/` or adding a `testDir` option, but the first would compile tests into `dist/` and the second doesn't exist. The fix was `"include": ["./src"]`, plus a small `test/tsconfig.json` that extends the main one.
+
+**Step 2: `--data-dir` (19 Dec).**
+- Seeding writes generated IDs back into the JSON files, so a test that used `data/current` would change my real data. Tests need their own folder. The default is still `data/current`.
+- A missing folder crashed with a stack trace, so I added a check. My first version was `!existsSync(dataDir) && !statSync(dataDir).isDirectory()`. On a missing folder the first half is true, so `&&` carried on to `statSync`, which threw. With `||` it stops at the first true.
+
+**Step 3: `--confirm-live` (19 Dec).**
+- I chose `--confirm-live` over a generic `--yes`, because `--yes` wouldn't tell someone reading the code what is being confirmed.
+- The check runs before the service account key is read, so a refused run never opens the key or connects to production.
+- The test copies `process.env`, deletes `FIRESTORE_EMULATOR_HOST` from the copy, and expects the run to be refused. Deleting it from the real `process.env` would have broken any test that ran after it and needs the emulator.
+
+**Step 4: 30 February (20 Dec).** See gotcha 1. This took several attempts.
+
+**Step 5: the malformed file (20 Dec, finished 22 Dec).**
+- The test folder holds one valid file and one with broken JSON. The valid one is there to prove that one bad file stops the good one too.
+- One row in the valid file has a blank `docId`. If every row already had an ID, write-back would have nothing to add, and "the file is unchanged" would prove nothing.
+- The test checks four things: exit code 1, the parse error message, the valid file unchanged, and 0 documents in Firestore. I added the last one on 22 Dec, after opening the PR.
+- That last check depends on the order of the tests. It expects 0 documents in `Events`, and the seeding test leaves 2 there in the same emulator. If the seeding test ran first, this one would fail with `2 !== 0` although the seeder did nothing wrong. It passes because the tests in a file run from top to bottom. I had this the wrong way round at first, and Claude corrected it. Clearing the emulator before the count, or giving each test its own collection name, would remove the dependency.
+
+**Step 6: seeding twice (20 Dec).**
+- I guessed that Firestore throws an error when a document with that ID already exists. That's true of `create()`. My seeder uses `set()`, which overwrites.
+- The first run gives the blank row an ID and saves it to the file. The second run reads that ID and overwrites the same document, so the count stays the same.
+- `set()` replaces the whole document, so a field missing from the row would go missing in Firestore too. I don't want that, and it's what the row checks are for: every field except `docId` is required, so an incomplete row stops the run before anything is written.
+- The test also checks that the first count equals the number of rows. Otherwise a seeder that wrote nothing would pass with `0 === 0`.
+
+---
+
+### 4. Gotchas
+
+1. **JavaScript accepts 30 February.**
+   - *Assumed:* `new Date()` rejects a date that doesn't exist.
+   - *Actual:* `new Date("2026-02-30")` quietly becomes 2 March, and Firestore stores whatever it's handed. A crash would have shown me the bad row. This saves wrong data and says nothing.
+   - *Fix:* turn the date back into text and compare it with what the file said. If they differ, refuse the row.
+   - *The trap inside the fix:* my early versions converted the full timestamp to UTC. 2 March at 02:00 IST is still 1 March in UTC, so a real date was refused. Comparing only the `YYYY-MM-DD` part, pinned to midnight UTC, takes the time zone out of it.
+   - *Rule:* if a parser can "correct" its input, check that what came out is what went in.
+
+2. **My test was green because it hid its own failure.**
+   - *Assumed:* green means the check passed.
+   - *Actual:* a failed `assert` throws an error, and the runner only marks a test red if that error gets out of the test. My `catch` logged it and carried on, so the test passed whatever happened.
+   - *Fix:* `finally` instead of `catch`. It still cleans up the temp folder, but lets the error through. I then changed `/rolled over/` to `/rolled under/` to see it go red. The first try stayed green, because the file wasn't saved and the `catch` was still there.
+   - *Rule:* never catch inside a test without rethrowing.
+
+3. **Exit code 1 doesn't say which check failed.**
+   - *Assumed:* exit code 1 meant the live run had been refused for the missing flag.
+   - *Actual:* I left the emulator variable in on purpose, and the CLI still exited with 1. A different guard had stopped it, the one that only allows `demo-` projects on the emulator.
+   - *Fix:* check the message as well (`/confirm-live/`).
+   - *Rule:* assert the reason, not just the failure.
+
+4. **`2 !== 0`: the code was right and the test was wrong.**
+   - *Assumed:* a red test means a bug in the seeder.
+   - *Actual:* `2` was the number of rows in my valid file and `0` was the number of documents in Firestore. Zero was exactly what I wanted after a refused run. My assertion was comparing the wrong two numbers.
+   - *Fix:* compare the document count with `0`.
+   - *Rule:* work out what each number is before changing any code. Put the actual value first and the expected value second, so the message labels them correctly.
+
+---
+
+### 5. Tests
+
+| Test | What it proves | How I made it fail |
+|---|---|---|
+| helloWorld runs against the emulator | The CLI starts and reaches the emulator | Expected `/Goodbye/` |
+| Live run without `--confirm-live` is refused | Exit 1, for the right reason | Left the emulator variable in |
+| Date rollover is refused | 30 February exits 1 with "rolled over" | Expected `/rolled under/` |
+| Malformed file is refused | Exit 1, valid file unchanged, 0 documents | Expected `/parse file/`, then 1 document instead of 0 |
+| Seeding twice keeps the same count | No duplicates on a second run | Expected `first + 1` |
+
+Result: `tests 5, pass 5, fail 0`.
+
+By hand, I also checked that a missing `--data-dir` folder and a file passed as `--data-dir` both print a clear error, that seeding from a copy leaves `data/current` untouched, and that all 12 real rows still seed with the new date check.
+
+---
+
+### 6. What was mine and what was AI-assisted
+
+- **Mine:** noticing that KAN-41 already covered most of the validation criterion, counting the `process.exit` calls, the `--data-dir` and `--confirm-live` code (from hints), choosing `--confirm-live` over `--yes`, why a silent rollover is worse than a crash, why the malformed test needs a valid file beside the broken one, and leaving the emulator variable in as the deliberate failure for test 2.
+- **Written by Claude, completed or adapted by me:** the first example test, the fill-in-the-blanks versions of the smoke test and the live-refusal test, the `try`/`finally` cleanup, the project-level `tmp/` path (`import.meta.dirname`), the broken JSON string, and the document-counting lines in the last two tests. Claude also drafted the PR description.
+- **AI-guided (Claude as mentor, I wrote the code):** the seven-step plan, finding the 30 February hole, comparing dates by round trip and the time zone warning, the two tsconfig fixes, `||` instead of `&&`, using a blank `docId`, checking for 0 documents, and how the test order affects that check. Claude suggested the name `--confirm-live`.
+- **Caught by Claude, not by me:** the swallowed `catch`, and which number was which in `2 !== 0`.
+- **This write-up:** structured and worded with AI help from the chat log and my answers to its questions.
+
+---
+
 ### Resume here
 
-- Commit step 5 and merge KAN-41.
-- Edit KAN-41's third acceptance criterion to "wipes all emulator data before seeding (emulator only; refused on live)".
-- Next: KAN-42, add safety rails and tests against the emulator (due 23 Dec).
+- Merge PR #5 and move KAN-42 to Done.
+- Next: KAN-43, README and v0.1.0 (due 31 Dec).

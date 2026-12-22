@@ -6,8 +6,6 @@ import { Timestamp } from 'firebase-admin/firestore';
 import type { ScriptContext } from '../../interfaces/ScriptContext.js';
 import type { EventDoc } from '../../interfaces/Event.js';
 
-const dataDirectory = path.resolve('data/current');
-
 interface FileProblem {
     filePath: string;
     message: string;
@@ -39,7 +37,9 @@ interface GeneratedId {
     docId: string;
 }
 
-export const script = async ({ db, projectId, dryRun, reset, emulatorHost }: ScriptContext) => {
+export const script = async ({ db, projectId, dryRun, reset, emulatorHost, dataDir }: ScriptContext) => {
+    const dataDirectory = path.resolve(dataDir);
+
     // file handling
     const fileProblems: Array<FileProblem> = [];
     const fileNames = (await readdir(dataDirectory))
@@ -188,6 +188,13 @@ export const script = async ({ db, projectId, dryRun, reset, emulatorHost }: Scr
             } else {
                 try {
                     Timestamp.fromDate(new Date(edate));
+                    const originalDateSplit = edate.split('T')[0];
+                    const originalDate = originalDateSplit + 'T00:00:00.000Z';
+                    const convertedDate = new Date(originalDate).toISOString();
+                    const convertedDateSplit = convertedDate.split('T')[0];
+                    if (originalDateSplit !== convertedDateSplit) {
+                        rowProblems.push({ filePath, docId: safeId, row: i + 1, message: `edate ${JSON.stringify(edate)} has rolled over to ${JSON.stringify(convertedDate)}` });
+                    };
                 } catch {
                     rowProblems.push({ filePath, docId: safeId, row: i + 1, message: `edate ${JSON.stringify(edate)} is outside Firestore's range (years 1-9999)` });
                 }

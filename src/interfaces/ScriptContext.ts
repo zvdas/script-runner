@@ -6,4 +6,5 @@ export interface ScriptContext {
     dryRun: boolean;
     reset: boolean;
     emulatorHost: string | undefined;
+    dataDir: string;
 }
