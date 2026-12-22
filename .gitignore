@@ -13,3 +13,4 @@ service-accounts
 
 # User temp files
 notes.txt
+tmp/
